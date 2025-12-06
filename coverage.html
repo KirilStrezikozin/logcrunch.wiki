@@ -1,0 +1,637 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>logcrunch: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/KirilStrezikozin/logcrunch/cmd/logcrunch/main.go (0.0%)</option>
+				
+				<option value="file1">github.com/KirilStrezikozin/logcrunch/cmd/server/server.go (0.0%)</option>
+				
+				<option value="file2">github.com/KirilStrezikozin/logcrunch/internal/log.go (83.8%)</option>
+				
+				<option value="file3">github.com/KirilStrezikozin/logcrunch/internal/store.go (100.0%)</option>
+				
+				<option value="file4">github.com/KirilStrezikozin/logcrunch/internal/websocket.go (0.0%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">// Copyright 2025 The Logcrunch Authors. All rights reserved.
+// Use of this source code is governed by a MIT license
+// that can be found in the LICENSE file.
+
+package main
+
+import (
+        "context"
+        "net/http"
+        "net/url"
+        "os"
+        "os/signal"
+        "time"
+
+        "github.com/KirilStrezikozin/logcrunch/internal"
+        "github.com/KirilStrezikozin/logcrunch/web/templates"
+        "github.com/a-h/templ"
+        "github.com/go-chi/chi/v5"
+        "github.com/go-chi/chi/v5/middleware"
+        _ "github.com/joho/godotenv/autoload"
+
+        "github.com/rs/zerolog"
+)
+
+func main() <span class="cov0" title="0">{
+        sourceScheme := os.Getenv("LOGCRUNCH_SOURCE_SCHEME")
+        sourceHost := os.Getenv("LOGCRUNCH_SOURCE_HOST")
+        sourcePort := os.Getenv("LOGCRUNCH_SOURCE_PORT")
+        sourcePath := os.Getenv("LOGCRUNCH_SOURCE_PATH")
+        serveHost := os.Getenv("LOGCRUNCH_SERVE_HOST")
+        servePort := os.Getenv("LOGCRUNCH_SERVE_PORT")
+
+        reconnect := make(chan struct{})
+        interrupt := make(chan os.Signal, 1)
+        signal.Notify(interrupt, os.Interrupt)
+
+        url := url.URL{Scheme: sourceScheme, Host: sourceHost + ":" + sourcePort, Path: sourcePath}
+        logger := zerolog.New(zerolog.ConsoleWriter{
+                Out:        os.Stdout,
+                TimeFormat: time.RFC3339,
+        }).With().Timestamp().Logger()
+
+        c := internal.NewWebSocketClient(url, logger)
+        s := internal.NewStore(1000)
+
+        readLoop := func() error </span><span class="cov0" title="0">{
+                return c.Read(func(data []byte) </span><span class="cov0" title="0">{
+                        log, err := internal.NewLog(data)
+                        if err != nil </span><span class="cov0" title="0">{
+                                logger.Error().Err(err).Msg("invalid log data")
+                                return
+                        }</span>
+
+                        <span class="cov0" title="0">logger.Info().Str("id", string(log.ID)).Msg("log received")
+                        s.AddLog(log)</span>
+                })
+        }
+
+        <span class="cov0" title="0">doReconnect := func() </span><span class="cov0" title="0">{
+                defer func() </span><span class="cov0" title="0">{ reconnect &lt;- struct{}{} }</span>()
+
+                <span class="cov0" title="0">if err := c.Dial(); err != nil </span><span class="cov0" title="0">{
+                        logger.Error().Err(err).Msg("dial failed")
+                        return
+                }</span>
+
+                <span class="cov0" title="0">if err := readLoop(); err != nil </span><span class="cov0" title="0">{
+                        logger.Error().Err(err).Msg("read")
+                }</span>
+        }
+
+        <span class="cov0" title="0">reqLogger := middleware.RequestLogger(&amp;middleware.DefaultLogFormatter{
+                Logger: &amp;logger,
+        })
+
+        r := chi.NewRouter()
+        r.Use(reqLogger)
+
+        fs := http.FileServer(http.Dir("web/static"))
+        r.Handle("/static/*", http.StripPrefix("/static/", fs))
+
+        r.HandleFunc("/unread", func(w http.ResponseWriter, r *http.Request) </span><span class="cov0" title="0">{
+                ctx := r.Context()
+                dataComponent := templates.Logs(s.GetUnreadLogs(1))
+                err := dataComponent.Render(ctx, w)
+                if err != nil </span><span class="cov0" title="0">{
+                        http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+                        return
+                }</span>
+        })
+
+        <span class="cov0" title="0">homeComponent := templates.Home("Logcrunch!")
+        r.Handle("/", templ.Handler(homeComponent))
+
+        server := http.Server{
+                Addr:         serveHost + ":" + servePort,
+                Handler:      r,
+                WriteTimeout: 10 * time.Second,
+                ReadTimeout:  10 * time.Second,
+        }
+
+        go func() </span><span class="cov0" title="0">{
+                logger.Info().Msgf("starting HTTP server at %s:%s", serveHost, servePort)
+                if err := server.ListenAndServe(); err != nil </span><span class="cov0" title="0">{
+                        logger.Error().Err(err).Msg("serve")
+                }</span>
+        }()
+
+        <span class="cov0" title="0">go doReconnect() // initial connect
+
+        defer func() </span><span class="cov0" title="0">{
+                ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+                defer cancel()
+                if err := server.Shutdown(ctx); err != nil </span><span class="cov0" title="0">{
+                        logger.Error().Err(err).Msg("serve shutdown")
+                }</span> else<span class="cov0" title="0"> {
+                        logger.Info().Msg("serve clean shutdown")
+                }</span>
+        }()
+
+        <span class="cov0" title="0">for </span><span class="cov0" title="0">{
+                select </span>{
+                case &lt;-interrupt:<span class="cov0" title="0">
+                        logger.Info().Msg("interrupt")
+                        if err := c.Close(); err != nil </span><span class="cov0" title="0">{
+                                logger.Error().Err(err).Msg("websocket client close")
+                        }</span>
+                        <span class="cov0" title="0">&lt;-reconnect // wait for the reconnect go-routine to exit
+                        return</span>
+                case &lt;-reconnect:<span class="cov0" title="0">
+                        if err := c.Close(); err != nil </span><span class="cov0" title="0">{
+                                logger.Error().Err(err).Msg("websocket client close")
+                        }</span>
+                        <span class="cov0" title="0">logger.Info().Msgf("(re)connecting to %s in 3 seconds...", url.String())
+                        select </span>{
+                        case &lt;-interrupt:<span class="cov0" title="0">
+                                logger.Info().Msg("reconnect cancelled due to interrupt")
+                                return</span>
+                        case &lt;-time.After(3 * time.Second):<span class="cov0" title="0">
+                                go doReconnect()</span>
+                        }
+                }
+        }
+}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">// Copyright 2025 The Logcrunch Authors. All rights reserved.
+// Use of this source code is governed by a MIT license
+// that can be found in the LICENSE file.
+
+package main
+
+import (
+        "log"
+        "net/http"
+        "os"
+        "strconv"
+        "time"
+
+        "github.com/KirilStrezikozin/logcrunch/internal"
+        "github.com/gorilla/websocket"
+        _ "github.com/joho/godotenv/autoload"
+)
+
+var upgrader = websocket.Upgrader{HandshakeTimeout: 10 * time.Second}
+
+const pongWait = 10 * time.Second
+const pingPeriod = (pongWait * 9) / 10
+const maxMessageSize = 1 &lt;&lt; 14
+const writeWait = 10 * time.Second
+
+func ws(w http.ResponseWriter, r *http.Request) <span class="cov0" title="0">{
+        c, err := upgrader.Upgrade(w, r, nil)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Print("upgrade:", err)
+                return
+        }</span>
+        <span class="cov0" title="0">defer c.Close()
+
+        log.Print("new conn")
+
+        c.SetReadLimit(maxMessageSize)
+        c.SetReadDeadline(time.Now().Add(pongWait))
+        c.SetPongHandler(func(_ string) error </span><span class="cov0" title="0">{
+                log.Printf("pong received")
+                c.SetReadDeadline(time.Now().Add(pongWait))
+                return nil
+        }</span>)
+
+        <span class="cov0" title="0">sendTicker := time.NewTicker(5 * time.Second)
+        pingTicker := time.NewTicker(pingPeriod)
+
+        defer sendTicker.Stop()
+        defer pingTicker.Stop()
+
+        done := make(chan struct{})
+        msgs := make(chan []byte, 100)
+        lastLogID := -1
+
+        go func() </span><span class="cov0" title="0">{
+                defer close(done)
+                for </span><span class="cov0" title="0">{
+                        _, message, err := c.ReadMessage()
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Println("read:", err)
+                                break</span>
+                        }
+                        <span class="cov0" title="0">log.Printf("recv: %s", message)</span>
+                }
+        }()
+
+        <span class="cov0" title="0">for </span><span class="cov0" title="0">{
+                select </span>{
+                case &lt;-done:<span class="cov0" title="0">
+                        log.Println("closing")
+                        return</span>
+                case msg := &lt;-msgs:<span class="cov0" title="0">
+                        c.SetWriteDeadline(time.Now().Add(writeWait))
+                        if err := c.WriteMessage(websocket.TextMessage, msg); err != nil </span><span class="cov0" title="0">{
+                                log.Println("write:", err)
+                                return
+                        }</span>
+                case &lt;-pingTicker.C:<span class="cov0" title="0">
+                        c.SetWriteDeadline(time.Now().Add(writeWait))
+                        if err := c.WriteMessage(websocket.PingMessage, nil); err != nil </span><span class="cov0" title="0">{
+                                log.Println("ping:", err)
+                                return
+                        }</span>
+                        <span class="cov0" title="0">log.Println("ping sent")</span>
+                case &lt;-sendTicker.C:<span class="cov0" title="0">
+                        lastLogID++
+                        newLog := internal.Log{ID: internal.LogID(strconv.Itoa(lastLogID)), Message: "New log message"}
+                        msg, err := newLog.MarshalJSON()
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Println("marshal:", err)
+                                return
+                        }</span>
+                        <span class="cov0" title="0">msgs &lt;- msg</span>
+                }
+        }
+}
+
+func main() <span class="cov0" title="0">{
+        sourceHost := os.Getenv("LOGCRUNCH_SOURCE_HOST")
+        sourcePort := os.Getenv("LOGCRUNCH_SOURCE_PORT")
+        sourcePath := os.Getenv("LOGCRUNCH_SOURCE_PATH")
+
+        http.HandleFunc(sourcePath, ws)
+        log.Fatal(func() error </span><span class="cov0" title="0">{
+                server := &amp;http.Server{Addr: sourceHost + ":" + sourcePort, Handler: nil, WriteTimeout: 10 * time.Second, ReadTimeout: 10 * time.Second}
+                return server.ListenAndServe()
+        }</span>())
+}
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">// Copyright 2025 The Logcrunch Authors. All rights reserved.
+// Use of this source code is governed by a MIT license
+// that can be found in the LICENSE file.
+
+package internal
+
+import (
+        "encoding/json"
+        "fmt"
+)
+
+type (
+        LogID     string
+        Timestamp float64
+        LogType   int
+)
+
+const (
+        LogTypeInfo LogType = iota + 1
+        LogTypeMetric
+)
+
+type Log struct {
+        ID        LogID     `json:"id"`
+        Timestamp Timestamp `json:"timestamp"`
+        Level     string    `json:"level"`
+        Message   string    `json:"message"`
+
+        // Where the log was generated.
+        SourceFile     string `json:"source_file,omitempty"`
+        SourceLine     int    `json:"source_line,omitempty"`
+        SourceFunction string `json:"source_function,omitempty"`
+
+        // Only relevant for logs that describe function calls
+        // and include performance data.
+        FunctionCallStartedAt Timestamp `json:"function_call_started_at,omitempty"`
+        FunctionCallEndedAt   Timestamp `json:"function_call_ended_at,omitempty"`
+
+        // Call stack leading to the log describing a function call.
+        FunctionCallStack []LogID `json:"call_stack,omitempty"`
+
+        // Context attributes associated with the log.
+        Attrs map[string]any `json:"attrs,omitempty"`
+
+        // Map of log attribute path to value for quick access.
+        parsedAttrs map[string]any
+}
+
+func NewLog(data []byte) (Log, error) <span class="cov8" title="1">{
+        var log Log
+        err := json.Unmarshal(data, &amp;log)
+        if err != nil </span><span class="cov0" title="0">{
+                return log, fmt.Errorf("error unmarshaling log data: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">log.parseAttrs()
+
+        return log, nil</span>
+}
+
+func (l *Log) Type() LogType <span class="cov8" title="1">{
+        if l.FunctionCallStartedAt != 0 &amp;&amp; l.FunctionCallEndedAt != 0 </span><span class="cov8" title="1">{
+                return LogTypeMetric
+        }</span>
+        <span class="cov8" title="1">return LogTypeInfo</span>
+}
+
+func (l *Log) parseAttrs() <span class="cov8" title="1">{
+        parsed := make(map[string]any)
+
+        parsed["id"] = l.ID
+        parsed["timestamp"] = l.Timestamp
+        parsed["level"] = l.Level
+        parsed["message"] = l.Message
+        parsed["source_file"] = l.SourceFile
+        parsed["source_line"] = l.SourceLine
+        parsed["source_function"] = l.SourceFunction
+        parsed["function_call_started_at"] = l.FunctionCallStartedAt
+        parsed["function_call_ended_at"] = l.FunctionCallEndedAt
+        parsed["call_stack"] = nil
+
+        parseAttrsRecursive(l.Attrs, parsed, "attrs")
+
+        l.parsedAttrs = parsed
+}</span>
+
+func parseAttrsRecursive(attrs map[string]any, dest map[string]any, prefix string) <span class="cov8" title="1">{
+        if attrs == nil </span><span class="cov8" title="1">{
+                return
+        }</span>
+
+        <span class="cov8" title="1">for k, v := range attrs </span><span class="cov8" title="1">{
+                var path string
+                if prefix != "" </span><span class="cov8" title="1">{
+                        path = prefix + "." + k
+                }</span> else<span class="cov0" title="0"> {
+                        path = k
+                }</span>
+
+                <span class="cov8" title="1">switch val := v.(type) </span>{
+                case string, float64, bool:<span class="cov8" title="1">
+                        dest[path] = val</span>
+                case []any:<span class="cov8" title="1">
+                        dest[path] = nil</span>
+                case map[string]any:<span class="cov8" title="1">
+                        parseAttrsRecursive(val, dest, path)</span>
+                }
+        }
+}
+
+func (l *Log) MarshalJSON() ([]byte, error) <span class="cov0" title="0">{
+        data, err := json.Marshal(*l)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("error marshaling log data: %w", err)
+        }</span>
+        <span class="cov0" title="0">return data, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">// Copyright 2025 The Logcrunch Authors. All rights reserved.
+// Use of this source code is governed by a MIT license
+// that can be found in the LICENSE file.
+
+package internal
+
+// TODO: there could be a number of logs that we store in memory, and the rest is stored in a db.
+
+type Store struct {
+        logs           []Log
+        lastReadOffset int
+}
+
+func NewStore(capacity int) *Store <span class="cov8" title="1">{
+        return &amp;Store{
+                logs:           make([]Log, 0, capacity),
+                lastReadOffset: -1,
+        }
+}</span>
+
+func (s *Store) AddLog(log Log) <span class="cov8" title="1">{
+        s.logs = append(s.logs, log)
+}</span>
+
+func (s *Store) GetLogs(offset int, limit int) []Log <span class="cov8" title="1">{
+        if offset &lt; 0 || limit &lt;= 0 || offset+limit &gt;= len(s.logs) </span><span class="cov8" title="1">{
+                return s.logs[0:0] // empty
+        }</span>
+
+        <span class="cov8" title="1">realOffset := len(s.logs) - offset - limit
+        return s.logs[realOffset : realOffset+limit]</span>
+}
+
+func (s *Store) GetUnreadLogs(limit int) []Log <span class="cov8" title="1">{
+        start := s.lastReadOffset + 1
+        if start &gt;= len(s.logs) || limit &lt;= 0 </span><span class="cov8" title="1">{
+                return s.logs[0:0] // empty
+        }</span>
+
+        <span class="cov8" title="1">res := s.logs[start:min(start+limit, len(s.logs))]
+        s.lastReadOffset += len(res)
+        return res</span>
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">// Copyright 2025 The Logcrunch Authors. All rights reserved.
+// Use of this source code is governed by a MIT license
+// that can be found in the LICENSE file.
+
+package internal
+
+import (
+        "fmt"
+        "net/url"
+        "time"
+
+        "github.com/gorilla/websocket"
+        "github.com/rs/zerolog"
+)
+
+type WebSocketError struct {
+        Op  string
+        Err error
+}
+
+func (e *WebSocketError) Error() string <span class="cov0" title="0">{
+        return fmt.Sprintf("websocket client %s error: %v", e.Op, e.Err)
+}</span>
+
+type WebSocketClient struct {
+        url    url.URL
+        conn   *websocket.Conn
+        logger zerolog.Logger
+
+        HandshakeTimeout time.Duration
+        WriteTimeout     time.Duration
+        ReadLimit        int64
+}
+
+func NewWebSocketClient(url url.URL, parentLogger zerolog.Logger) *WebSocketClient <span class="cov0" title="0">{
+        logger := parentLogger.
+                With().
+                Str("server", url.String()).
+                Logger()
+
+        return &amp;WebSocketClient{
+                logger: logger,
+                url:    url,
+
+                HandshakeTimeout: 10 * time.Second,
+                WriteTimeout:     10 * time.Second,
+                ReadLimit:        1 &lt;&lt; 14, // 16KB
+        }
+}</span>
+
+func (c *WebSocketClient) Dial() error <span class="cov0" title="0">{
+        if c.conn != nil </span><span class="cov0" title="0">{
+                return &amp;WebSocketError{Op: "dial", Err: ErrConnectionAlreadyEstablished}
+        }</span>
+
+        <span class="cov0" title="0">dialer := websocket.Dialer{
+                HandshakeTimeout: c.HandshakeTimeout,
+        }
+
+        var err error
+        c.conn, _, err = dialer.Dial(c.url.String(), nil)
+        if err != nil </span><span class="cov0" title="0">{
+                return &amp;WebSocketError{Op: "dial", Err: err}
+        }</span>
+
+        <span class="cov0" title="0">c.conn.SetReadLimit(c.ReadLimit)
+        c.conn.SetPingHandler(nil) // enable default ping handler
+
+        c.logger.Info().Msg("connection established")
+        return nil</span>
+}
+
+func (c *WebSocketClient) Read(onRead func([]byte)) error <span class="cov0" title="0">{
+        if c.conn == nil </span><span class="cov0" title="0">{
+                return &amp;WebSocketError{Op: "read", Err: ErrNilConnection}
+        }</span>
+
+        <span class="cov0" title="0">for </span><span class="cov0" title="0">{
+                _, msg, err := c.conn.ReadMessage()
+                if err != nil </span><span class="cov0" title="0">{
+                        return &amp;WebSocketError{Op: "read", Err: err}
+                }</span>
+
+                <span class="cov0" title="0">c.logger.Info().Msgf("recv: %s", msg)
+                onRead(msg)</span>
+        }
+}
+
+func (c *WebSocketClient) Close() error <span class="cov0" title="0">{
+        if c.conn == nil </span><span class="cov0" title="0">{
+                return &amp;WebSocketError{Op: "close", Err: ErrNilConnection}
+        }</span>
+
+        <span class="cov0" title="0">msg := websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")
+        c.conn.SetWriteDeadline(time.Now().Add(c.WriteTimeout))
+        if err := c.conn.WriteMessage(websocket.CloseMessage, msg); err != nil </span><span class="cov0" title="0">{
+                return &amp;WebSocketError{Op: "close", Err: err}
+        }</span>
+
+        <span class="cov0" title="0">if err := c.conn.Close(); err != nil </span><span class="cov0" title="0">{
+                return &amp;WebSocketError{Op: "close", Err: err}
+        }</span>
+
+        <span class="cov0" title="0">c.logger.Info().Msg("connection closed")
+        c.conn = nil
+        return nil</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
